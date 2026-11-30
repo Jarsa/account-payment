@@ -1,0 +1,1 @@
+odoo-addon-mail_activity_team @ git+https://github.com/Jarsa/mail@20.0#subdirectory=mail_activity_team
