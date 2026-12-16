@@ -18,7 +18,7 @@ class AccountPayment(models.Model):
     writeoff_account_id = fields.Many2one(
         "account.account",
         string="Write-off Account",
-        domain="[('deprecated', '=', False), ('company_ids', '=', company_id)]",
+        domain="[('company_ids', '=', company_id)]",
     )
 
     def _process_post_reconcile(self):
@@ -57,10 +57,13 @@ class AccountPayment(models.Model):
 
     def _filter_amls(self, amls):
         return amls.filtered(
-            lambda x: x.partner_id.commercial_partner_id.id
-            == self.partner_id.commercial_partner_id.id
-            and x.amount_residual != 0
-            and x.account_id.account_type in ("asset_receivable", "liability_payable")
+            lambda x: (
+                x.partner_id.commercial_partner_id.id
+                == self.partner_id.commercial_partner_id.id
+                and x.amount_residual != 0
+                and x.account_id.account_type
+                in ("asset_receivable", "liability_payable")
+            )
         )
 
     def _hook_create_new_line(self, invoice, aml, amount_to_apply):
@@ -246,8 +249,9 @@ class AccountPayment(models.Model):
     def _check_writeoff_lines(self):
         for rec in self:
             writeoff_lines = rec.line_payment_counterpart_ids.filtered(
-                lambda x, currency=rec.currency_id: x.fully_paid
-                and not currency.is_zero(x.writeoff_amount)
+                lambda x, currency=rec.currency_id: (
+                    x.fully_paid and not currency.is_zero(x.writeoff_amount)
+                )
             )
             if not rec.writeoff_account_id and not all(
                 line.writeoff_account_id for line in writeoff_lines
@@ -262,11 +266,20 @@ class AccountPayment(models.Model):
     def action_post(self):
         self._check_writeoff_lines()
         for rec in self.filtered("line_payment_counterpart_ids"):
-            if rec.move_id.line_ids:
-                rec.move_id.line_ids.unlink()
-            rec.move_id.line_ids = [
-                (0, 0, line_vals) for line_vals in rec._prepare_move_line_default_vals()
-            ]
+            # The counterpart lines are reconciled through the payment's journal
+            # entry, which Odoo only creates when the payment has an
+            # outstanding account (always in community, not with accounting).
+            if not rec.outstanding_account_id:
+                rec.outstanding_account_id = rec._get_outstanding_account(
+                    rec.payment_type
+                )
+            # A move kept from a previous posting (reset to draft) is rebuilt;
+            # otherwise Odoo generates it from _prepare_move_line_default_vals.
+            if rec.move_id:
+                rec.move_id.line_ids = [Command.clear()] + [
+                    Command.create(line_vals)
+                    for line_vals in rec._prepare_move_line_default_vals()
+                ]
         res = super().action_post()
         self._process_post_reconcile()
         return res
@@ -287,9 +300,7 @@ class AccountPaymentCounterLine(models.Model):
     _inherit = "account.payment.counterpart.line.abstract"
     _description = "Counterpart line payment"
 
-    payment_id = fields.Many2one(
-        "account.payment", string="Payment", ondelete="cascade"
-    )
+    payment_id = fields.Many2one("account.payment", ondelete="cascade")
 
     def _get_onchange_fields(self):
         res = super()._get_onchange_fields()

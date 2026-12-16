@@ -2,11 +2,13 @@
 # License AGPL-3.0 or later (http://www.gnu.org/licenses/agpl)
 
 import json
+from unittest.mock import patch
 
 from odoo import Command, fields
 from odoo.exceptions import ValidationError
 from odoo.tests import Form, tagged
 
+from odoo.addons.account.models.account_move import AccountMove
 from odoo.addons.account.tests.common import AccountTestInvoicingCommon
 
 
@@ -170,7 +172,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_invoice}],
             post=True,
         )
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(new_payment.reconciled_invoice_ids, new_invoice)
 
@@ -190,7 +192,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             ],
             post=True,
         )
-        self.assertEqual(new_payment2.state, "in_process")
+        self.assertEqual(new_payment2.state, "paid")
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(new_payment2.reconciled_invoice_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 50.0)
@@ -203,7 +205,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_invoice2}],
             post=True,
         )
-        self.assertEqual(new_payment3.state, "paid")
+        self.assertIn(new_payment3.state, ["paid", "reconciled"])
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(new_payment3.reconciled_invoice_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 0.0)
@@ -212,7 +214,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         new_payment2.action_cancel()
 
         self.assertEqual(new_payment2.state, "canceled")
-        self.assertEqual(new_payment3.state, "in_process")
+        self.assertEqual(new_payment3.state, "paid")
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(new_payment3.reconciled_invoice_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 50.0)
@@ -235,7 +237,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             ],
             post=True,
         )
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(new_payment.reconciled_invoice_ids, new_invoice + new_invoice2)
         self.assertIn(new_invoice.payment_state, ["paid", "in_payment"])
@@ -253,7 +255,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_refund}],
             post=True,
         )
-        self.assertEqual(new_payment_refund.state, "paid")
+        self.assertIn(new_payment_refund.state, ["paid", "reconciled"])
         self.assertTrue(new_payment_refund.is_reconciled)
         self.assertEqual(new_payment_refund.reconciled_invoice_ids, new_refund)
         self.assertIn(new_refund.payment_state, ["paid", "in_payment"])
@@ -270,7 +272,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_invoice}],
             post=True,
         )
-        self.assertIn(new_payment.state, ["in_process", "paid"])
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(new_payment.reconciled_bill_ids, new_invoice)
 
@@ -290,7 +292,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             ],
             post=True,
         )
-        self.assertEqual(new_payment2.state, "in_process")
+        self.assertEqual(new_payment2.state, "paid")
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(new_payment2.reconciled_bill_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 50.0)
@@ -303,7 +305,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_invoice2}],
             post=True,
         )
-        self.assertIn(new_payment3.state, ["in_process", "paid"])
+        self.assertIn(new_payment3.state, ["paid", "reconciled"])
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(new_payment3.reconciled_bill_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 0.0)
@@ -312,7 +314,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         new_payment2.action_cancel()
 
         self.assertEqual(new_payment2.state, "canceled")
-        self.assertEqual(new_payment3.state, "in_process")
+        self.assertEqual(new_payment3.state, "paid")
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(new_payment3.reconciled_bill_ids, new_invoice2)
         self.assertEqual(new_invoice2.amount_residual, 50.0)
@@ -335,7 +337,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             ],
             post=True,
         )
-        self.assertIn(new_payment.state, ["in_process", "paid"])
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(new_payment.reconciled_bill_ids, new_invoice + new_invoice2)
         self.assertIn(new_invoice.payment_state, ["paid", "in_payment"])
@@ -353,7 +355,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             [{"move_id": new_refund}],
             post=True,
         )
-        self.assertIn(new_payment_refund.state, ["in_process", "paid"])
+        self.assertIn(new_payment_refund.state, ["paid", "reconciled"])
         self.assertTrue(new_payment_refund.is_reconciled)
         self.assertEqual(new_payment_refund.reconciled_bill_ids, new_refund)
         self.assertIn(new_refund.payment_state, ["paid", "in_payment"])
@@ -373,8 +375,10 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(
             len(
                 new_invoice3.line_ids.filtered(
-                    lambda x: x.partner_id.id == new_invoice3.partner_id.id
-                    and x.account_id.account_type == "asset_receivable"
+                    lambda x: (
+                        x.partner_id.id == new_invoice3.partner_id.id
+                        and x.account_id.account_type == "asset_receivable"
+                    )
                 )
             ),
             2,
@@ -406,7 +410,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_invoice2.amount_residual, 50.0)
         self.assertEqual(new_invoice3.payment_state, "partial")
         self.assertEqual(new_invoice3.amount_residual, 50.0)
-        self.assertEqual(new_payment.state, "in_process")
+        self.assertEqual(new_payment.state, "paid")
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -436,7 +440,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_invoice2.amount_residual, 0.0)
         self.assertEqual(new_invoice3.payment_state, "partial")
         self.assertEqual(new_invoice3.amount_residual, 50.0)
-        self.assertEqual(new_payment2.state, "paid")
+        self.assertIn(new_payment2.state, ["paid", "reconciled"])
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(
             new_payment2.reconciled_invoice_ids,
@@ -457,7 +461,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         )
         self.assertIn(new_invoice3.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice3.amount_residual, 0.0)
-        self.assertEqual(new_payment3.state, "paid")
+        self.assertIn(new_payment3.state, ["paid", "reconciled"])
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(
             new_payment3.reconciled_invoice_ids,
@@ -482,7 +486,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             ],
             post=True,
         )
-        self.assertEqual(new_payment.state, "in_process")
+        self.assertEqual(new_payment.state, "paid")
         self.assertFalse(new_payment.is_reconciled)
         self.assertFalse(bool(new_payment.reconciled_invoice_ids))
         new_invoice = self._create_invoice("out_invoice", self.customer, 100.0)
@@ -493,7 +497,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         new_invoice.js_assign_outstanding_line(payments.get("content", [])[0].get("id"))
         self.assertEqual(new_invoice.payment_state, "partial")
         self.assertEqual(new_invoice.amount_residual, 50.0)
-        self.assertEqual(new_payment.state, "in_process")
+        self.assertEqual(new_payment.state, "paid")
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -521,7 +525,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         )
         self.assertIn(new_invoice.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice.amount_residual, 0.0)
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -549,7 +553,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         )
         self.assertIn(new_invoice2.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice2.amount_residual, 0.0)
-        self.assertEqual(new_payment2.state, "paid")
+        self.assertIn(new_payment2.state, ["paid", "reconciled"])
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(
             new_payment2.reconciled_invoice_ids,
@@ -575,7 +579,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         )
         self.assertIn(new_invoice.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice.amount_residual, 0.0)
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -625,7 +629,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_invoice2.amount_residual, 0.0)
         self.assertIn(new_invoice3.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice3.amount_residual, 0.0)
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -653,7 +657,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         )
         self.assertIn(new_invoice.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice.amount_residual, 0.0)
-        self.assertEqual(new_payment.state, "paid")
+        self.assertIn(new_payment.state, ["paid", "reconciled"])
         self.assertTrue(new_payment.is_reconciled)
         self.assertEqual(
             new_payment.reconciled_invoice_ids,
@@ -694,7 +698,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_invoice2.amount_residual, 0.0)
         self.assertIn(new_invoice3.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_invoice3.amount_residual, 0.0)
-        self.assertEqual(new_payment2.state, "paid")
+        self.assertIn(new_payment2.state, ["paid", "reconciled"])
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(
             new_payment2.reconciled_invoice_ids,
@@ -736,7 +740,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         payment.action_post()
         self.assertEqual(new_out_invoice.payment_state, "partial")
         self.assertEqual(new_out_invoice.amount_residual, 50.0)
-        self.assertEqual(payment.state, "in_process")
+        self.assertEqual(payment.state, "paid")
         self.assertTrue(payment.is_reconciled)
         self.assertEqual(
             payment.reconciled_invoice_ids,
@@ -764,7 +768,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_out_invoice.amount_residual, 0.0)
         self.assertIn(new_out_refund.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_out_refund.amount_residual, 0.0)
-        self.assertEqual(new_payment2.state, "paid")
+        self.assertIn(new_payment2.state, ["paid", "reconciled"])
         self.assertTrue(new_payment2.is_reconciled)
         self.assertEqual(
             new_payment2.reconciled_invoice_ids,
@@ -845,7 +849,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_in_refund.amount_residual, 0.0)
         self.assertIn(new_in_invoice.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_in_invoice.amount_residual, 0.0)
-        self.assertEqual(new_payment3.state, "paid")
+        self.assertIn(new_payment3.state, ["paid", "reconciled"])
         self.assertTrue(new_payment3.is_reconciled)
         self.assertEqual(
             new_payment3.reconciled_bill_ids,
@@ -885,7 +889,7 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
         self.assertEqual(new_in_refund2.amount_residual, 0.0)
         self.assertIn(new_in_invoice2.payment_state, ["paid", "in_payment"])
         self.assertEqual(new_in_invoice2.amount_residual, 0.0)
-        self.assertEqual(new_payment4.state, "paid")
+        self.assertIn(new_payment4.state, ["paid", "reconciled"])
         self.assertTrue(new_payment4.is_reconciled)
         self.assertEqual(
             new_payment4.reconciled_invoice_ids,
@@ -931,3 +935,39 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
                 ],
                 post=True,
             )
+
+    def test_12_draft_payment_split_on_posting(self):
+        """A draft payment split between two invoices of the same customer
+        reconciles each invoice by its assigned amount only once posted, also
+        when the payment method has no outstanding account (accounting)."""
+        invoice1 = self._create_invoice("out_invoice", self.customer, 100.0)
+        invoice2 = self._create_invoice("out_invoice", self.customer, 200.0)
+        self.bank_journal.inbound_payment_method_line_ids.payment_account_id = False
+        with patch.object(
+            AccountMove, "_get_invoice_in_payment_state", lambda self: "in_payment"
+        ):
+            payment = self._create_payment(
+                self.customer,
+                250.0,
+                "inbound",
+                "customer",
+                [
+                    {"move_id": invoice1, "amount": 100.0},
+                    {"move_id": invoice2, "amount": 150.0},
+                ],
+            )
+            self.assertEqual(payment.state, "draft")
+            self.assertFalse(payment.move_id)
+            self.assertEqual(invoice1.amount_residual, 100.0)
+            self.assertEqual(invoice2.amount_residual, 200.0)
+            payment.action_post()
+            self.assertTrue(payment.move_id)
+            self.assertEqual(payment.reconciled_invoice_ids, invoice1 + invoice2)
+            self.assertEqual(invoice1.amount_residual, 0.0)
+            self.assertEqual(invoice2.amount_residual, 50.0)
+            # Reset to draft and post again rebuilds the same entry.
+            payment.action_draft()
+            self.assertEqual(invoice1.amount_residual, 100.0)
+            payment.action_post()
+            self.assertEqual(invoice1.amount_residual, 0.0)
+            self.assertEqual(invoice2.amount_residual, 50.0)

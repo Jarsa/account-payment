@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="UTF-8" ?>
 <odoo>
     <!-- explicit list view definition -->
     <record id="view_account_payment_line_tree" model="ir.ui.view">

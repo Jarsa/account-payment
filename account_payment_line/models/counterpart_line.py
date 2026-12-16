@@ -3,11 +3,6 @@
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
-dict_payment_type = dict(
-    inbound=["out_invoice", "in_refund", "out_receipt"],
-    outbound=["in_invoice", "out_refund", "in_receipt"],
-)
-
 
 class AccountPaymentCounterLinesAbstract(models.AbstractModel):
     _name = "account.payment.counterpart.line.abstract"
@@ -19,20 +14,17 @@ class AccountPaymentCounterLinesAbstract(models.AbstractModel):
     name = fields.Char(string="Description", required=True, default="/")
     account_id = fields.Many2one(
         "account.account",
-        string="Account",
         required=True,
         ondelete="restrict",
         check_company=True,
     )
     analytic_account_id = fields.Many2one(
         comodel_name="account.analytic.account",
-        string="Analytic Account",
         ondelete="restrict",
         check_company=True,
     )
     currency_id = fields.Many2one(
         comodel_name="res.currency",
-        string="Currency",
         compute="_compute_company_fields",
     )
 
@@ -40,7 +32,7 @@ class AccountPaymentCounterLinesAbstract(models.AbstractModel):
     writeoff_account_id = fields.Many2one(
         comodel_name="account.account",
         string="Write-off account",
-        domain="[('deprecated', '=', False), ('company_ids', '=', company_id)]",
+        domain="[('company_ids', '=', company_id)]",
     )
     writeoff_amount = fields.Monetary(
         required=False,
@@ -128,7 +120,7 @@ class AccountPaymentCounterLinesAbstract(models.AbstractModel):
                 or 0.0
             )
 
-    partner_id = fields.Many2one("res.partner", string="Partner", ondelete="restrict")
+    partner_id = fields.Many2one("res.partner", ondelete="restrict")
     commercial_partner_id = fields.Many2one(related="partner_id.commercial_partner_id")
     move_id = fields.Many2one(
         "account.move", string="Journal Entry", ondelete="set null"
@@ -149,7 +141,6 @@ class AccountPaymentCounterLinesAbstract(models.AbstractModel):
     def _onchange_move_id(self):
         aml_model = self.env["account.move.line"]
         for rec in self:
-            dict_payment_type.get(rec.payment_id.payment_type, [])
             if rec.move_id and not rec.aml_id:
                 domain = [
                     ("move_id", "=", rec.move_id.id),

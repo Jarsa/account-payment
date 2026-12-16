@@ -21,13 +21,13 @@ Payment Counterpart Lines
     :target: http://www.gnu.org/licenses/agpl-3.0-standalone.html
     :alt: License: AGPL-3
 .. |badge3| image:: https://img.shields.io/badge/github-OCA%2Faccount--payment-lightgray.png?logo=github
-    :target: https://github.com/OCA/account-payment/tree/18.0/account_payment_line
+    :target: https://github.com/OCA/account-payment/tree/20.0/account_payment_line
     :alt: OCA/account-payment
 .. |badge4| image:: https://img.shields.io/badge/weblate-Translate%20me-F47D42.png
-    :target: https://translation.odoo-community.org/projects/account-payment-18-0/account-payment-18-0-account_payment_line
+    :target: https://translation.odoo-community.org/projects/account-payment-20-0/account-payment-20-0-account_payment_line
     :alt: Translate me on Weblate
 .. |badge5| image:: https://img.shields.io/badge/runboat-Try%20me-875A7B.png
-    :target: https://runboat.odoo-community.org/builds?repo=OCA/account-payment&target_branch=18.0
+    :target: https://runboat.odoo-community.org/builds?repo=OCA/account-payment&target_branch=20.0
     :alt: Try me on Runboat
 
 |badge1| |badge2| |badge3| |badge4| |badge5|
@@ -53,13 +53,29 @@ all lines trying to pay all invoices until amount remain
 You can add manually lines, if payment don't detect lines specified,
 payment works as a normal payment
 
+With the full accounting features (e.g. the Enterprise ``accountant``
+module), payment methods usually have no outstanding account, so a
+regular payment creates no journal entry until it is matched with a bank
+statement line. A payment with counterpart lines needs its journal entry
+to reconcile those lines when it is confirmed, so it is posted against
+the outstanding receipts/payments account of the company's chart of
+accounts (or its internal transfer account) instead. Both behaviours can
+coexist in the same journal.
+
+Known issues / Roadmap
+======================
+
+- The sum of the counterpart lines is not checked against the payment
+  amount: a payment of 150 with lines for 250 is posted with the
+  difference (100) on the partner's receivable/payable account.
+
 Bug Tracker
 ===========
 
 Bugs are tracked on `GitHub Issues <https://github.com/OCA/account-payment/issues>`_.
 In case of trouble, please check there if your issue has already been reported.
 If you spotted it first, help us to smash it by providing a detailed and welcomed
-`feedback <https://github.com/OCA/account-payment/issues/new?body=module:%20account_payment_line%0Aversion:%2018.0%0A%0A**Steps%20to%20reproduce**%0A-%20...%0A%0A**Current%20behavior**%0A%0A**Expected%20behavior**>`_.
+`feedback <https://github.com/OCA/account-payment/issues/new?body=module:%20account_payment_line%0Aversion:%2020.0%0A%0A**Steps%20to%20reproduce**%0A-%20...%0A%0A**Current%20behavior**%0A%0A**Expected%20behavior**>`_.
 
 Do not contact contributors directly about support or help with technical issues.
 
@@ -98,6 +114,6 @@ Current `maintainer <https://odoo-community.org/page/maintainer-role>`__:
 
 |maintainer-ChrisOForgeFlow| 
 
-This module is part of the `OCA/account-payment <https://github.com/OCA/account-payment/tree/18.0/account_payment_line>`_ project on GitHub.
+This module is part of the `OCA/account-payment <https://github.com/OCA/account-payment/tree/20.0/account_payment_line>`_ project on GitHub.
 
 You are welcome to contribute. To learn how please visit https://odoo-community.org/page/Contribute.
