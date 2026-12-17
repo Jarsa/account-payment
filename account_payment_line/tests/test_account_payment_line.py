@@ -1013,3 +1013,56 @@ class TestAccountPaymentLines(AccountTestInvoicingCommon):
             payment.action_post()
             self.assertEqual(invoice1.amount_residual, 0.0)
             self.assertEqual(invoice2.amount_residual, 50.0)
+
+    def test_13_repost_after_deleting_counterpart_lines(self):
+        """A payment reset to draft whose counterpart lines are removed is
+        posted again as a regular payment instead of an empty entry."""
+        invoice = self._create_invoice("out_invoice", self.customer, 100.0)
+        payment = self._create_payment(
+            self.customer,
+            100.0,
+            "inbound",
+            "customer",
+            [{"move_id": invoice}],
+            post=True,
+        )
+        self.assertEqual(invoice.amount_residual, 0.0)
+        payment.action_draft()
+        payment.action_delete_counterpart_lines()
+        self.assertFalse(payment.line_payment_counterpart_ids)
+        payment.action_post()
+        self.assertIn(payment.state, ["paid", "reconciled"])
+        self.assertEqual(payment.move_id.state, "posted")
+        self.assertEqual(len(payment.move_id.line_ids), 2)
+        self.assertFalse(payment.reconciled_invoice_ids)
+        self.assertEqual(invoice.amount_residual, 100.0)
+
+    def test_14_post_only_draft_payments(self):
+        """Confirming payments that are already cancelled or posted (e.g. from
+        the list view) leaves them untouched."""
+        invoice = self._create_invoice("out_invoice", self.customer, 100.0)
+        canceled = self._create_payment(
+            self.customer,
+            100.0,
+            "inbound",
+            "customer",
+            [{"move_id": invoice}],
+            post=True,
+        )
+        canceled.action_cancel()
+        canceled.action_post()
+        self.assertEqual(canceled.state, "canceled")
+        self.assertEqual(invoice.amount_residual, 100.0)
+        payment = self._create_payment(
+            self.customer,
+            100.0,
+            "inbound",
+            "customer",
+            [{"move_id": invoice}],
+            post=True,
+        )
+        move_lines = payment.move_id.line_ids
+        payment.action_post()
+        self.assertIn(payment.state, ["paid", "reconciled"])
+        self.assertEqual(payment.move_id.line_ids, move_lines)
+        self.assertEqual(invoice.amount_residual, 0.0)

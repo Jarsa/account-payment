@@ -264,8 +264,17 @@ class AccountPayment(models.Model):
                 )
 
     def action_post(self):
-        self._check_writeoff_lines()
-        for rec in self.filtered("line_payment_counterpart_ids"):
+        # Posted or cancelled payments (e.g. confirmed again from the list
+        # view) keep their entry untouched.
+        draft_payments = self.filtered(lambda p: p.state == "draft")
+        draft_payments._check_writeoff_lines()
+        for rec in draft_payments.filtered(
+            # An entry emptied by action_draft whose counterpart lines were
+            # removed afterwards must be rebuilt as a regular payment.
+            lambda p: (
+                p.line_payment_counterpart_ids or (p.move_id and not p.move_id.line_ids)
+            )
+        ):
             # The counterpart lines are reconciled through the payment's journal
             # entry, which Odoo only creates when the payment has an
             # outstanding account (always in community, not with accounting).
@@ -281,7 +290,7 @@ class AccountPayment(models.Model):
                     for line_vals in rec._prepare_move_line_default_vals()
                 ]
         res = super().action_post()
-        self._process_post_reconcile()
+        draft_payments._process_post_reconcile()
         return res
 
     def action_draft(self):
